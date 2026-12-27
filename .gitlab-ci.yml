@@ -22,19 +22,27 @@
 stages:
   - build
 
+variables:
+  # Use the :443 proxy host literally. $CI_REGISTRY / $CI_REGISTRY_IMAGE resolve
+  # to the direct registry port :5005, which is NOT reachable from the runner
+  # host — the login there times out. The $CI_REGISTRY_USER/$CI_REGISTRY_PASSWORD
+  # (CI_JOB_TOKEN) creds work fine against 443.
+  REGISTRY_HOST: "reg.devops.dwxenterprises.net"
+  IMAGE_NAME: "reg.devops.dwxenterprises.net/yeehawitsjake/datadeer"
+
 build-image:
   stage: build
   script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "https://$REGISTRY_HOST"
     - docker build --pull -f deploy/Dockerfile
-        -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
-        -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"
-        -t "$CI_REGISTRY_IMAGE:0.0.$CI_PIPELINE_IID" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
-    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"
-    - docker push "$CI_REGISTRY_IMAGE:0.0.$CI_PIPELINE_IID"
+        -t "$IMAGE_NAME:$CI_COMMIT_SHA"
+        -t "$IMAGE_NAME:$CI_COMMIT_REF_SLUG"
+        -t "$IMAGE_NAME:0.0.$CI_PIPELINE_IID" .
+    - docker push "$IMAGE_NAME:$CI_COMMIT_SHA"
+    - docker push "$IMAGE_NAME:$CI_COMMIT_REF_SLUG"
+    - docker push "$IMAGE_NAME:0.0.$CI_PIPELINE_IID"
   after_script:
-    - docker logout "$CI_REGISTRY" || true
+    - docker logout "https://$REGISTRY_HOST" || true
     # Be a good neighbour on the shared host docker daemon (single runner, no
     # build concurrency): drop dangling layers left by this build.
     - docker image prune -f || true
