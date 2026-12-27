@@ -67,13 +67,27 @@ Then run `db/schema.sql` to ensure constraints/grants. **Note:** the `remember`
 table's `rememberkey` is now a SHA-256 *hash*; legacy plaintext tokens will not
 validate, so users simply re-authenticate once (their accounts are unaffected).
 
-## Build & push the image
+## CI/CD (build is automated — no manual image push)
 
-```
-docker build -f deploy/Dockerfile -t \
-  registry.devops.dwxenterprises.net/yeehawitsjake/datadeer:latest .
-docker push registry.devops.dwxenterprises.net/yeehawitsjake/datadeer:latest
-```
+`.gitlab-ci.yml` drives the pipeline on every push:
+
+1. **build** — kaniko builds `deploy/Dockerfile` and pushes
+   `reg.devops.dwxenterprises.net/yeehawitsjake/datadeer:<short-sha>` (and a
+   `:<branch-slug>` tag). Auth is the automatic `CI_JOB_TOKEN`; no secrets to
+   supply.
+2. **release** — rewrites the Deployment's image tag to that immutable SHA and
+   commits it back (`[skip ci]`), so Fleet redeploys exactly what CI built.
+
+Full loop: **push → CI builds+pushes image & bumps manifest → Fleet syncs → rollout.**
+(Fleet does not build images; GitLab CI does.)
+
+One-time GitLab setup (**Settings → CI/CD → Variables**): add `DEPLOY_TOKEN`, a
+Project/Group Access Token with `write_repository`, masked — used by the
+`release` stage to push the tag-bump commit. Without it, the image still builds
+and pushes; you'd just pin the tag manually.
+
+A manual build is only needed for local testing:
+`docker build -f deploy/Dockerfile -t reg.devops.dwxenterprises.net/yeehawitsjake/datadeer:dev .`
 
 ## Deploy via Fleet
 

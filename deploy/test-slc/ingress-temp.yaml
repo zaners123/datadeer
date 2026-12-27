@@ -1,12 +1,6 @@
 # Temporary test ingress for the SLC datacenter smoke test.
-#
-# This is deliberately HTTP-only (no cert-manager/TLS) so the test does not
-# depend on certificate issuance. It routes a throwaway hostname to the same
-# datadeer-web Service created by the main bundle (deploy/k8s).
-#
-# Fill in the two placeholders (RAVENv2 can confirm the SLC values):
-#   TEMP_HOST            e.g. datadeer-dwx.<ingress-ip>.sslip.io  (or a real temp subdomain)
-#   TEMP_INGRESS_CLASS   the SLC ingress controller class, e.g. nginx or traefik
+# Host confirmed: datadeer.stg.dwxenterprises.net
+# ingressClassName nginx + cert-manager Cloudflare DNS-01 issuer (per SLC setup).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -15,10 +9,16 @@ metadata:
   labels:
     app.kubernetes.io/name: datadeer-web
     datadeer.net/purpose: temp-test
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod-nginx-cf
 spec:
-  ingressClassName: TEMP_INGRESS_CLASS
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - datadeer.stg.dwxenterprises.net
+      secretName: datadeer-stg-tls
   rules:
-    - host: TEMP_HOST
+    - host: datadeer.stg.dwxenterprises.net
       http:
         paths:
           - path: /

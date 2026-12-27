@@ -38,7 +38,10 @@ RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
 # --- Apache configuration ---------------------------------------------------
 RUN a2enmod rewrite headers \
     && sed -ri 's/ServerTokens OS/ServerTokens Prod/' /etc/apache2/conf-available/security.conf \
-    && sed -ri 's/ServerSignature On/ServerSignature Off/' /etc/apache2/conf-available/security.conf
+    && sed -ri 's/ServerSignature On/ServerSignature Off/' /etc/apache2/conf-available/security.conf \
+    # Listen on an unprivileged port so the container can run as non-root
+    # (required by Kubernetes "restricted" PodSecurity).
+    && sed -ri 's/^Listen 80$/Listen 8080/' /etc/apache2/ports.conf
 COPY deploy/docker/datadeer.apache.conf /etc/apache2/sites-available/000-default.conf
 COPY deploy/docker/php.ini /usr/local/etc/php/conf.d/zz-datadeer.ini
 
@@ -53,4 +56,4 @@ RUN mkdir -p /var/log/legal \
     && chown -R www-data:www-data /var/www /var/log/legal
 
 USER www-data
-EXPOSE 80
+EXPOSE 8080

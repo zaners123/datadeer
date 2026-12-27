@@ -1,0 +1,62 @@
+# DataDeer CI/CD
+# -----------------------------------------------------------------------------
+# Flow:  push -> [build] builds & pushes the image to THIS project's GitLab
+#        registry (auth via the automatic CI_JOB_TOKEN, no secrets needed)
+#        -> [release] rewrites the Deployment image tag to the immutable commit
+#        SHA and commits it back -> Rancher Fleet sees the manifest change and
+#        rolls out the new release.
+#
+# Registry: $CI_REGISTRY_IMAGE == reg.devops.dwxenterprises.net/yeehawitsjake/datadeer
+#
+# One-time GitLab setup (Settings > CI/CD > Variables):
+#   DEPLOY_TOKEN  - a Project/Group Access Token (or deploy token) with
+#                   write_repository scope, used by [release] to push the
+#                   image-tag bump commit back. Mark it masked.
+# -----------------------------------------------------------------------------
+
+stages:
+  - build
+  - release
+
+# Build and push the container image with kaniko (no privileged Docker needed).
+build-image:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
+  script:
+    - mkdir -p /kaniko/.docker
+    - |
+      echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/deploy/Dockerfile"
+      --destination "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA}"
+      --destination "${CI_REGISTRY_IMAGE}:${CI_COMMIT_REF_SLUG}"
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+
+# Pin the Deployment to the immutable SHA tag and commit it back, so Fleet
+# deploys exactly what CI built. Skipped if DEPLOY_TOKEN is not configured.
+release:
+  stage: release
+  image: alpine:3.20
+  variables:
+    GIT_STRATEGY: clone
+  script:
+    - test -n "$DEPLOY_TOKEN" || { echo "DEPLOY_TOKEN not set; skipping manifest bump"; exit 0; }
+    - apk add --no-cache git
+    - |
+      sed -i -E "s|(image: )${CI_REGISTRY_IMAGE}:.*|\1${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA}|" deploy/k8s/30-app-deployment.yaml
+    - git config user.email "ci@dwxenterprises.net"
+    - git config user.name "GitLab CI"
+    - git add deploy/k8s/30-app-deployment.yaml
+    - |
+      if git diff --cached --quiet; then
+        echo "Manifest already at ${CI_COMMIT_SHORT_SHA}; nothing to commit"
+      else
+        git commit -m "ci: deploy ${CI_COMMIT_SHORT_SHA} [skip ci]"
+        git push "https://oauth2:${DEPLOY_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "HEAD:${CI_COMMIT_REF_NAME}"
+      fi
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dwx-update" || $CI_COMMIT_BRANCH == "master"'

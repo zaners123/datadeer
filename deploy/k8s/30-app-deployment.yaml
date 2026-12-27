@@ -15,17 +15,24 @@ spec:
       labels:
         app.kubernetes.io/name: datadeer-web
     spec:
+      imagePullSecrets:
+        - name: datadeer-pull
       securityContext:
         runAsNonRoot: true
         runAsUser: 33           # www-data
         runAsGroup: 33
+        fsGroup: 33
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: web
-          # Built from deploy/Dockerfile and pushed to your registry.
-          image: registry.devops.dwxenterprises.net/yeehawitsjake/datadeer:latest
-          imagePullPolicy: IfNotPresent
+          # Built from deploy/Dockerfile and pushed to the GitLab registry.
+          image: reg.devops.dwxenterprises.net/yeehawitsjake/datadeer:dwx-update
+          imagePullPolicy: Always
+          # The GitLab registry is private; create a pull secret named
+          # datadeer-pull in the datadeer namespace (see deploy/README.md).
           ports:
-            - containerPort: 80
+            - containerPort: 8080
           envFrom:
             - configMapRef:
                 name: datadeer-config
@@ -37,14 +44,14 @@ spec:
               drop: ["ALL"]
           livenessProbe:
             httpGet:
-              path: /healthz
-              port: 80
+              path: /healthz.php
+              port: 8080
             initialDelaySeconds: 10
             periodSeconds: 15
           readinessProbe:
             httpGet:
-              path: /healthz
-              port: 80
+              path: /healthz.php
+              port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10
           resources:
@@ -79,4 +86,4 @@ spec:
   ports:
     - name: http
       port: 80
-      targetPort: 80
+      targetPort: 8080
