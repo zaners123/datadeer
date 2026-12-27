@@ -2,7 +2,7 @@
 """Generate the Postgres init ConfigMap from schema.sql (single source of truth).
 
 Usage:
-    python3 deploy/db/gen-init-configmap.py > deploy/k8s/20-postgres-init-configmap.yaml
+    python3 deploy/db/gen-init-configmap.py > deploy/optional-selfhosted-postgres/20-postgres-init-configmap.yaml
 
 The ConfigMap is mounted at /docker-entrypoint-initdb.d in the Postgres
 StatefulSet. 00-create-role.sh creates the application role from the injected
@@ -23,7 +23,7 @@ schema_block = "\n".join(
 # closing "SQL" sits at column 0 as the heredoc requires.
 yaml = '''# GENERATED FILE - do not edit by hand.
 # Regenerate from the schema source of truth with:
-#   python3 deploy/db/gen-init-configmap.py > deploy/k8s/20-postgres-init-configmap.yaml
+#   python3 deploy/db/gen-init-configmap.py > deploy/optional-selfhosted-postgres/20-postgres-init-configmap.yaml
 #
 # Scripts in /docker-entrypoint-initdb.d run (in filename order) the FIRST time
 # the Postgres data directory is initialized.

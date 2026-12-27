@@ -17,19 +17,26 @@ deploy/
     datadeer.apache.conf         # vhost; denies /var/www/php, exposes /healthz
     php.ini                      # prod hardening (expose_php off, disable_functions, sessions)
   db/
-    schema.sql                   # canonical Postgres schema (schemas + core userdata tables)
-  k8s/                           # the Fleet bundle (one GitRepo path)
+    schema.sql                   # canonical Postgres schema (apply to your DB server)
+  k8s/                           # the Fleet bundle (one GitRepo path) — APP ONLY
     00-namespace.yaml
-    10-configmap.yaml            # non-secret config (DB_HOST, DB_NAME, COUCH_URL, ...)
+    10-configmap.yaml            # non-secret config (DB_PORT/NAME/USER, COUCH_URL, ...)
     11-secret.example.yaml       # EXAMPLE ONLY — real secret supplied out-of-band
-    20-postgres-init-configmap.yaml  # role creation + schema (first-boot initdb)
-    21-postgres-statefulset.yaml # Postgres 16 + PVC + headless service
     30-app-deployment.yaml       # web Deployment + Service
     31-app-ingress.yaml          # Ingress (nginx + cert-manager Cloudflare DNS-01)
     fleet.yaml                   # Fleet bundle options
     .fleetignore                 # excludes the example secret
+  optional-selfhosted-postgres/  # NOT in the Fleet bundle — only for local/dev
+    20-postgres-init-configmap.yaml
+    21-postgres-statefulset.yaml
+    README.md
   fleet-gitrepo.example.yaml     # GitRepo CR registering this repo with Fleet
 ```
+
+**Database:** the app connects to an **internal/managed PostgreSQL** server
+(prod does NOT run a DB pod). Apply `db/schema.sql` to that server once, and set
+`DB_HOST` (its address) in the Secret. To run Postgres in-cluster instead for
+local/dev, see `optional-selfhosted-postgres/`.
 
 ## Configuration (environment variables)
 
@@ -39,7 +46,7 @@ Secret (secret):
 
 | Variable            | Source     | Purpose                                   |
 |---------------------|------------|-------------------------------------------|
-| `DB_HOST`           | ConfigMap  | Postgres host (`datadeer-postgres`)       |
+| `DB_HOST`           | **Secret** | Internal/managed Postgres address         |
 | `DB_PORT`           | ConfigMap  | Postgres port (`5432`)                    |
 | `DB_NAME`           | ConfigMap  | Database name (`datadeer`)                |
 | `DB_USER`           | ConfigMap  | App DB role (`website`)                   |
@@ -61,7 +68,7 @@ The old code used several MySQL *databases* (`userdata`, `md5`, `search`,
 Dump from MySQL and load into the matching schema, e.g. with `pgloader`:
 ```
 pgloader mysql://website@oldhost/userdata \
-         postgresql://website@datadeer-postgres/datadeer?search_path=userdata
+         postgresql://website@<internal-postgres-host>/datadeer?search_path=userdata
 ```
 Then run `db/schema.sql` to ensure constraints/grants. **Note:** the `remember`
 table's `rememberkey` is now a SHA-256 *hash*; legacy plaintext tokens will not
@@ -96,25 +103,28 @@ A manual build is only needed for local testing:
 
 ## Deploy via Fleet
 
+0. Prepare the internal PostgreSQL once: create the `website` login role and
+   apply the schema:
+   ```
+   psql -h <internal-postgres-host> -U <admin> -d datadeer -f deploy/db/schema.sql
+   ```
 1. Create the real Secret in the downstream cluster (do **not** commit it):
    ```
    kubectl create namespace datadeer
    kubectl -n datadeer create secret generic datadeer-secrets \
+     --from-literal=DB_HOST=<internal-postgres-ip> \
      --from-literal=DB_PASSWORD=... \
-     --from-literal=POSTGRES_PASSWORD=... \
      --from-literal=COUCH_AUTH=admin:... \
      --from-literal=RECAPTCHA_SECRET=... \
      --from-literal=FLICKR_API_KEY=...
    ```
-   (Or manage it with SealedSecrets / External Secrets.)
+   (Or manage it with SealedSecrets / External Secrets.) The read-only image
+   pull secret `datadeer-pull` must also exist in the namespace.
 2. Register the repo with Fleet (on the Fleet-managing cluster):
    ```
    kubectl apply -f deploy/fleet-gitrepo.example.yaml
    ```
    Fleet watches `deploy/k8s` on branch `dwx-update` and rolls out the bundle.
-
-The app pods may `CrashLoop`/`NotReady` briefly until Postgres finishes its
-first-boot init; they recover automatically.
 
 ## Security changes applied in this branch
 
@@ -154,7 +164,8 @@ For reference, the per-feature translations applied:
 - `mysqli_insert_id()` → `INSERT ... RETURNING id`
 
 The schema for every migrated table lives in `db/schema.sql` (validated against
-PostgreSQL 16). The Postgres init ConfigMap (`k8s/20-postgres-init-configmap.yaml`)
+PostgreSQL 16); apply it to the internal DB server. The optional self-hosted
+init ConfigMap (`optional-selfhosted-postgres/20-postgres-init-configmap.yaml`)
 is **generated** from it via `db/gen-init-configmap.py` — edit `schema.sql`, then
 regenerate.
 

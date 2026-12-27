@@ -1,5 +1,6 @@
 # Temporary test ingress for the SLC datacenter smoke test.
-# Host confirmed: datadeer.stg.dwxenterprises.net
+# Host: datadeer.dwxenterprises.net (single label -> covered by Cloudflare's
+# *.dwxenterprises.net edge cert, so public HTTPS works).
 # ingressClassName nginx + cert-manager Cloudflare DNS-01 issuer (per SLC setup).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -15,10 +16,10 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - datadeer.stg.dwxenterprises.net
-      secretName: datadeer-stg-tls
+        - datadeer.dwxenterprises.net
+      secretName: datadeer-dwxe-tls
   rules:
-    - host: datadeer.stg.dwxenterprises.net
+    - host: datadeer.dwxenterprises.net
       http:
         paths:
           - path: /

@@ -6,7 +6,9 @@ metadata:
   name: datadeer-config
   namespace: datadeer
 data:
-  DB_HOST: "datadeer-postgres"      # headless service of the Postgres StatefulSet
+  # DB_HOST is intentionally NOT set here — it points at the internal/managed
+  # PostgreSQL server and is injected via the datadeer-secrets Secret so the
+  # internal address is not committed to the (public) repo.
   DB_PORT: "5432"
   DB_NAME: "datadeer"
   DB_USER: "website"
