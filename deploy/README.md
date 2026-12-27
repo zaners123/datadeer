@@ -97,12 +97,16 @@ docker push registry.devops.dwxenterprises.net/yeehawitsjake/datadeer:latest
 The app pods may `CrashLoop`/`NotReady` briefly until Postgres finishes its
 first-boot init; they recover automatically.
 
-## Security changes applied in this branch (core)
+## Security changes applied in this branch
 
-- **SQL injection**: core data access (`php/Service_Auth.php`, `php/deercoinLib.php`)
-  rewritten to **PDO prepared statements**. The unescaped `$reason` injection in
+- **SQL injection**: ALL data access is now **PDO prepared statements**. Besides
+  the core (`Service_Auth`, `deercoinLib`), every feature file was migrated:
+  chats (private + group), the v1/v2 game engine (`GameBoard`), poker,
+  tic-tac-toe, minesweeper listing, md5 hash tool, page search, phone sync, and
+  the (disabled) FBLA tracker. The unescaped `$reason` injection in
   `transferCoins()` is fixed; the balance-check/insert now runs in a transaction
-  (prevents DeerCoin double-spend races).
+  (prevents DeerCoin double-spend races). Output that echoes DB values now passes
+  through `htmlspecialchars()`.
 - **Secrets**: removed `parse_ini_file("/var/www/php/pass.ini")` from the core
   path; secrets now come from the environment / K8s Secret.
 - **Sessions**: `startSession.php` sets `HttpOnly` + `Secure` (on HTTPS) +
@@ -117,27 +121,27 @@ first-boot init; they recover automatically.
 - **PHP runtime** (`docker/php.ini`): `expose_php=Off`, `display_errors=Off`,
   dangerous unused functions disabled (`shell_exec` left on — see note below).
 
-## Remaining work (tracked)
+## MySQL→Postgres dialect changes made during migration
 
-The following feature files still use the old `mysqli_connect(... pass.ini ...)`
-pattern and must be ported to `getPDO()` + prepared statements (and their SQL
-translated from MySQL to Postgres dialect — backticks, `REPLACE INTO`, etc.):
+For reference, the per-feature translations applied:
 
-- `html/chats/chatFunc.php`, `html/chats/gchat/chatLib.php`, `html/chats/pchat/index.php`
-- `html/game/v1/boardMaster.php`
-- `html/game/v2/index.php`, `html/game/v2/join.php`, `html/game/v2/lib.php`
-- `html/game/v2/poker/lib.php`, `html/game/v2/tictactoe/lib.php`
-- `html/md5/api.php`, `html/md5/myfeeder.php`, `html/md5/lib.php`
-- `html/search/index.php`
-- `html/phone/sendNotRead.php`
-- `html/cs/index.php`
-- `html/dognet/doglib.php`
+- `REPLACE INTO` / `insert ... on duplicate` → `INSERT ... ON CONFLICT (...) DO UPDATE/NOTHING`
+- `UNIX_TIMESTAMP(NOW())` → `extract(epoch from now())`
+- `(x+1) MOD n` → `mod(x+1, cast(n as int))`
+- `unhex(...)` / `md5()` binary → `decode(..., 'hex')` into `bytea`
+- `concat(a,b)` → `a || b`
+- backtick-quoted identifiers → double-quoted; reserved words `"user"`, `"in"`,
+  `"out"`, `"length"` are quoted in both schema and queries
+- `mysqli_insert_id()` → `INSERT ... RETURNING id`
 
-**Dependency note:** `deercoinLib.php` now type-hints a `PDO $conn`.
-`html/dognet/doglib.php` and `html/game/v2/poker/lib.php` call `transferCoins()`
-with a mysqli handle, so they must be migrated to pass `getPDO("userdata")`
-(do these together with the DeerCoin callers).
+The schema for every migrated table lives in `db/schema.sql` (validated against
+PostgreSQL 16). The Postgres init ConfigMap (`k8s/20-postgres-init-configmap.yaml`)
+is **generated** from it via `db/gen-init-configmap.py` — edit `schema.sql`, then
+regenerate.
 
-Other hardening to follow up on: tighten CSP to nonces (remove
-`'unsafe-inline'`), review ImageMagick usage in `dognet` (ImageTragick), and add
-per-feature table DDL to `db/schema.sql` as each is ported.
+## Follow-up hardening (optional, non-blocking)
+
+- Tighten the CSP to nonces (remove `'unsafe-inline'`).
+- Review ImageMagick usage in `dognet` (ImageTragick / policy.xml).
+- Consider persistent volumes for uploads (`share`, `dognet`, `filepile`) and
+  for the legal logs if you must retain them across pod restarts.

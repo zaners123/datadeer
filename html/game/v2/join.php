@@ -6,10 +6,12 @@ if (preg_match("/[a-zA-Z]/",$_GET["id"])) {
 	//v1 ID
 	header("Location: /game/v1/gameView.php?id=".$id);
 } else {
-	//v2 ID
+	//v2 ID (numeric). Validate before hitting the (integer) id column.
+	$gameId = filter_var($_GET["id"], FILTER_VALIDATE_INT);
+	if ($gameId === false) exit("Unknown ID");
 	require "lib.php";
-	$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
-	$gametype = GameBoard::getGameType($conn, $id);
-	if (!$gametype) exit("Unknown ID");
-	header("Location: /game/v2/" . GameBoard::FOLDERS[$gametype] . "/play.php?id=".$id);
+	$conn = getPDO("userdata");
+	$gametype = GameBoard::getGameType($conn, $gameId);
+	if (!$gametype || !isset(GameBoard::FOLDERS[$gametype])) exit("Unknown ID");
+	header("Location: /game/v2/" . GameBoard::FOLDERS[$gametype] . "/play.php?id=".$gameId);
 }

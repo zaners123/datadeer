@@ -77,7 +77,7 @@ class PokerBoard extends GameBoard {
 	}
 
 	public function takeInput() {
-		$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+		$conn = getPDO("userdata");
 		$action = filter_input(INPUT_POST,"action",FILTER_VALIDATE_INT);
 
 
@@ -593,7 +593,7 @@ class PokerBoard extends GameBoard {
 	}
 
 	public function getSanitizedBoard()	{
-		$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+		$conn = getPDO("userdata");
 		//would return player's hand, the pot, etc.
 		if (!is_array($this->board)) return $this->board;
 		$filtered = array();

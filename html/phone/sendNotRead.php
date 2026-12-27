@@ -10,18 +10,14 @@ require "phoneStatus.php";
 //you don't need to give it a JSON header because of phoneStatus.php
 //header("Content-Type: application/json; charset=UTF-8");
 
-$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
-$sql = sprintf(
+require_once "/var/www/php/db.php";
+$conn = getPDO("userdata");
 //if the message is (to you AND not read).
-	'select msgnum,msgtime,msg,msgfrom from pchat where (msgread=0 and msgto="%s")',
-	mysqli_real_escape_string($conn, $_SESSION["username"])
+$sqlres = dbExec($conn,
+	'select msgnum, msgtime, msg, msgfrom from pchat where msgread = 0 and msgto = :me',
+	['me' => $_SESSION["username"]]
 );
-$sqlres = mysqli_query($conn,$sql);
-mysqli_close($conn);
-$res = array();
-while ($r = mysqli_fetch_assoc($sqlres)) {
-	$res[] = $r;
-}
+$res = $sqlres->fetchAll();
 echo json_encode($res);
 
 //echo '{"time":5,"msg":"Good job signing in. This is MSG'.$_GET["chatNum"].' Hey so how is the family?"}';

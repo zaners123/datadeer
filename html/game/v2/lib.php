@@ -1,6 +1,10 @@
 <?php
 
+require_once "/var/www/php/db.php";
+
 //main creates standardized gameboard format, where
+// NOTE: the column named "user" is a reserved word in PostgreSQL and MUST be
+// quoted as "user" in every query below.
 
 abstract class GameBoard {
 	protected $id;
@@ -37,31 +41,28 @@ abstract class GameBoard {
 	}
 
 	public static function getGameType($conn, $id) {
-		//add user to game_turn list (if they're already on it oh well)
-		$query = sprintf(
-			"select gametype as g from game where id=%s;",
-			mysqli_real_escape_string($conn, $id)
+		return dbValue($conn,
+			"select gametype as g from game where id = :id",
+			['id' => $id]
 		);
-		return mysqli_fetch_assoc(mysqli_query($conn, $query))["g"];
 	}
 
 	public static function isInGame($conn, $id, $user) {
-		$query = sprintf(
-			"select user as u from game join game_turn using (id) where id=%s and user='%s';",
-			mysqli_real_escape_string($conn, $id),
-			mysqli_real_escape_string($conn, $user)
-		);
-		return mysqli_num_rows(mysqli_query($conn, $query)) > 0;
+		return dbValue($conn,
+			'select "user" as u from game join game_turn using (id)
+			 where id = :id and "user" = :u',
+			['id' => $id, 'u' => $user]
+		) !== null;
 	}
 
 	protected static function getPlayerList($conn, $id) {
-		$query = sprintf(
-			"select user as c from game join game_turn using (id) where id=%s order by turn;",
-			mysqli_real_escape_string($conn, $id)
+		$res = dbExec($conn,
+			'select "user" as c from game join game_turn using (id)
+			 where id = :id order by turn',
+			['id' => $id]
 		);
-		$res = mysqli_query($conn, $query);
 		$ret = [];
-		while ($row = mysqli_fetch_assoc($res)) {
+		while ($row = $res->fetch()) {
 			//ret row, shaggy
 			$ret[] = $row["c"];
 		}
@@ -69,23 +70,24 @@ abstract class GameBoard {
 	}
 
 	protected static function getNumPlayers($conn, $id) {
-		$query = sprintf(
-			"select count(*) as c from game join game_turn using (id) where id=%s;",
-			mysqli_real_escape_string($conn, $id)
+		return dbValue($conn,
+			"select count(*) as c from game join game_turn using (id) where id = :id",
+			['id' => $id]
 		);
-		return mysqli_fetch_assoc(mysqli_query($conn, $query))["c"];
 	}
 
 	public static function letPlayerJoinGame($conn, $id, $role, $players) {
 		//add player's role and name to the board slot, if necessary
-		$query = sprintf(
-			"insert into game_turn(id,user,role,turn) values (%s,'%s','%s','%s');",
-			mysqli_real_escape_string($conn, $id),
-			mysqli_real_escape_string($conn, $_SESSION["username"]),
-			mysqli_real_escape_string($conn,$role),
-			mysqli_real_escape_string($conn,$players)
+		dbExec($conn,
+			'insert into game_turn(id, "user", role, turn) values (:id, :u, :role, :turn)',
+			[
+				'id'   => $id,
+				'u'    => $_SESSION["username"],
+				'role' => $role,
+				'turn' => $players,
+			]
 		);
-		return true == mysqli_query($conn, $query);
+		return true;
 	}
 
 	/**
@@ -105,7 +107,7 @@ abstract class GameBoard {
 	 */
 	public function populateFromID($id) {
 		//This function could also be called "Join Game"
-		$conn = mysqli_connect("localhost", "website", parse_ini_file("/var/www/php/pass.ini")["mysql"], "userdata");
+		$conn = getPDO("userdata");
 
 		$isInGame = self::isInGame($conn, $id, $_SESSION["username"]);
 		if (!$isInGame) {
@@ -120,14 +122,12 @@ abstract class GameBoard {
 		}
 
 		//find the board
-		$query = sprintf(
-			"select time_start,time_end,board,gametype,size,role from game join game_turn using (id) where id=%s and user='%s';",
-			mysqli_real_escape_string($conn, $id),
-			mysqli_real_escape_string($conn, $_SESSION["username"])
+		$result = dbRow($conn,
+			'select time_start, time_end, board, gametype, size, role
+			 from game join game_turn using (id)
+			 where id = :id and "user" = :u',
+			['id' => $id, 'u' => $_SESSION["username"]]
 		);
-		//		error_log($query);
-		$result = mysqli_query($conn, $query);
-		$result = mysqli_fetch_assoc($result);
 		$this->time_start = $result["time_start"];
 		$this->time_end = $result["time_end"];
 		$this->board = json_decode($result["board"], true);
@@ -135,8 +135,6 @@ abstract class GameBoard {
 		$this->size = $result["size"];
 		$this->role = $result["role"];
 		$this->id = $id;
-		mysqli_close($conn);
-		//		error_log(json_encode(mysqli_error_list($conn)));
 	}
 
 	/**
@@ -195,55 +193,51 @@ abstract class GameBoard {
 
 	protected static function getPlayerByTurnNumber($conn, $id, $turn) {
 		$turn = $turn % self::getNumPlayers($conn, $id);
-		$query = sprintf(
-			"select user from game_turn where id=%s and turn=%s;",
-			mysqli_real_escape_string($conn, $id),
-			mysqli_real_escape_string($conn, $turn)
+		return dbValue($conn,
+			'select "user" from game_turn where id = :id and turn = :turn',
+			['id' => $id, 'turn' => $turn]
 		);
-//		error_log($query);
-		return mysqli_fetch_assoc(mysqli_query($conn, $query))["user"];
 	}
 
 	public static function getPlayerTurnNumber($conn, $id, $user) {
-		return mysqli_fetch_assoc(mysqli_query($conn, sprintf(
-			"select turn from game_turn where id=%s and user='%s';",
-			mysqli_real_escape_string($conn, $id),
-			mysqli_real_escape_string($conn, $user)
-		)))["turn"];
+		return dbValue($conn,
+			'select turn from game_turn where id = :id and "user" = :u',
+			['id' => $id, 'u' => $user]
+		);
 	}
 
 	protected static function kickPlayer($conn, $id, $user) {
 		echo "KICKED";
-		mysqli_query($conn, sprintf("delete from game_turn where id=%s and user='%s';",
-			mysqli_escape_string($conn, $id),
-			mysqli_escape_string($conn, $user)
-		));
+		dbExec($conn,
+			'delete from game_turn where id = :id and "user" = :u',
+			['id' => $id, 'u' => $user]
+		);
 	}
 
 	protected function toggleTurn($conn) {
 		//main cycle turn
 		$players = $this->getNumPlayers($conn, $this->id);
-		mysqli_query($conn, sprintf("update game_turn set turn=(turn+1)MOD(%s) where id=%s;",
-			mysqli_escape_string($conn, $players),
-			mysqli_escape_string($conn, $this->id)
-		));
+		dbExec($conn,
+			'update game_turn set turn = mod(turn + 1, cast(:players as int)) where id = :id',
+			['players' => $players, 'id' => $this->id]
+		);
 	}
 
 	/**
 	 * Takes board data and inserts it into minesweeper table. Also assigns board an ID (because of autoincrement).
 	 */
 	public function sqlInsertBoard() {
-		$conn = mysqli_connect("localhost", "website", parse_ini_file("/var/www/php/pass.ini")["mysql"], "userdata");
-		$query = sprintf(
-			"insert into game(time_start,board,gametype,size) values (%s,'%s',%s,'%s');",
-			mysqli_real_escape_string($conn, $_SERVER["REQUEST_TIME_FLOAT"]),
-			mysqli_real_escape_string($conn, json_encode($this->board)),
-			mysqli_real_escape_string($conn, $this->gametype),
-			mysqli_real_escape_string($conn, $this->size)
+		$conn = getPDO("userdata");
+		$this->id = dbValue($conn,
+			"insert into game(time_start, board, gametype, size)
+			 values (:ts, :board, :gametype, :size) returning id",
+			[
+				'ts'       => $_SERVER["REQUEST_TIME_FLOAT"],
+				'board'    => json_encode($this->board),
+				'gametype' => $this->gametype,
+				'size'     => $this->size,
+			]
 		);
-		mysqli_query($conn, $query);
-		$this->id = mysqli_insert_id($conn);
-		//		error_log(json_encode(mysqli_error_list($conn)));
 		return $this->id;
 	}
 
@@ -251,15 +245,15 @@ abstract class GameBoard {
 	 * Runs a SQL update off of given board data
 	 */
 	public function sqlUpdateBoard() {
-		$conn = mysqli_connect("localhost", "website", parse_ini_file("/var/www/php/pass.ini")["mysql"], "userdata");
+		$conn = getPDO("userdata");
 		if (!$this->time_end) $this->time_end = 0;
-		$query = sprintf(
-			"update game set time_end=%s,board='%s' where id=%s",
-			mysqli_real_escape_string($conn, $this->time_end),
-			mysqli_real_escape_string($conn, json_encode($this->board)),
-			mysqli_real_escape_string($conn, $this->id)
+		dbExec($conn,
+			"update game set time_end = :te, board = :board where id = :id",
+			[
+				'te'    => $this->time_end,
+				'board' => json_encode($this->board),
+				'id'    => $this->id,
+			]
 		);
-		//		error_log($query);
-		mysqli_query($conn, $query);
 	}
 }
