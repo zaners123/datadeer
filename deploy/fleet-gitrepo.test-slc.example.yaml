@@ -1,0 +1,28 @@
+# TEMPORARY test GitRepo for the SLC datacenter smoke test.
+#
+# Rolls out the full app + Postgres (deploy/k8s) PLUS the temp HTTP ingress
+# (deploy/test-slc) to the SLC cluster from the dwx-update branch on GitLab.
+# Delete this GitRepo when the test is done to tear the test deployment down.
+#
+# Before applying:
+#   1. Create the datadeer-secrets Secret in the SLC cluster (see deploy/README.md).
+#   2. Set SLC_FLEET_CLUSTER_NAME below (the SLC cluster's Fleet name;
+#      RAVENv2 / `kubectl get clusters.fleet.cattle.io -n fleet-default` can confirm).
+#   3. Fill TEMP_HOST / TEMP_INGRESS_CLASS in deploy/test-slc/ingress-temp.yaml.
+#
+#   kubectl apply -f deploy/fleet-gitrepo.test-slc.example.yaml
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: datadeer-test-slc
+  namespace: fleet-default
+spec:
+  repo: https://gitlab.devops.dwxenterprises.net/yeehawitsjake/datadeer.git
+  branch: dwx-update
+  paths:
+    - deploy/k8s
+    - deploy/test-slc
+  # Private repo? create a basic-auth secret and reference it:
+  # clientSecretName: datadeer-gitlab-creds
+  targets:
+    - clusterName: SLC_FLEET_CLUSTER_NAME

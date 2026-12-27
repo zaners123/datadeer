@@ -1,0 +1,4 @@
+# Fleet bundle for the temporary SLC smoke test. Only adds the temp ingress;
+# the app + Postgres come from the deploy/k8s path listed alongside this one in
+# the test GitRepo (see deploy/fleet-gitrepo.test-slc.example.yaml).
+defaultNamespace: datadeer
