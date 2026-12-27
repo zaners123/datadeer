@@ -1,0 +1,64 @@
+# Scripts placed in /docker-entrypoint-initdb.d run (in filename order) the
+# FIRST time the Postgres data directory is initialized. They create the
+# application role from the injected password, then build the schema.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: datadeer-postgres-init
+  namespace: datadeer
+data:
+  00-create-role.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    # Create the least-privilege application role. Password is injected via env
+    # (WEBSITE_DB_PASSWORD) so it is never baked into the image or git.
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-SQL
+      DO \$\$
+      BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'website') THEN
+          CREATE ROLE website LOGIN PASSWORD '${WEBSITE_DB_PASSWORD}';
+        ELSE
+          ALTER ROLE website LOGIN PASSWORD '${WEBSITE_DB_PASSWORD}';
+        END IF;
+      END
+      \$\$;
+    SQL
+
+  01-schema.sql: |
+    -- (kept in sync with deploy/db/schema.sql)
+    \connect datadeer
+    CREATE SCHEMA IF NOT EXISTS userdata;
+    CREATE SCHEMA IF NOT EXISTS md5;
+    CREATE SCHEMA IF NOT EXISTS search;
+    CREATE SCHEMA IF NOT EXISTS fbla;
+
+    CREATE TABLE IF NOT EXISTS userdata.accounts (
+        username     varchar(30) PRIMARY KEY,
+        password     varchar(128),
+        passwordslow text
+    );
+
+    CREATE TABLE IF NOT EXISTS userdata.remember (
+        rememberuser varchar(30) PRIMARY KEY
+            REFERENCES userdata.accounts(username) ON DELETE CASCADE,
+        rememberkey  char(64) NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS userdata.currency (
+        id       bigserial PRIMARY KEY,
+        fromuser varchar(30) NOT NULL,
+        touser   varchar(30) NOT NULL,
+        "time"   double precision NOT NULL,
+        value    bigint NOT NULL CHECK (value >= 0),
+        reason   text
+    );
+    CREATE INDEX IF NOT EXISTS currency_touser_idx   ON userdata.currency (touser);
+    CREATE INDEX IF NOT EXISTS currency_fromuser_idx ON userdata.currency (fromuser);
+
+    GRANT USAGE ON SCHEMA userdata, md5, search, fbla TO website;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA userdata TO website;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA userdata TO website;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA userdata
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO website;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA userdata
+        GRANT USAGE, SELECT ON SEQUENCES TO website;

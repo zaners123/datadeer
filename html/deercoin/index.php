@@ -3,7 +3,7 @@
 <?php require "/var/www/php/bodyTop.php"; ?>
 <?php
 require "/var/www/php/deercoinLib.php";
-$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+$conn = getPDO("userdata");
 ?>
 
 <h1>Hello! Welcome to the DeerCoin bank!</h1>
@@ -58,7 +58,7 @@ You can get DeerCoin in many ways:
 <ol>
 	<?php
 	$board = getLeaderboard($conn);
-	while ($v = mysqli_fetch_assoc($board)) {
+	while ($v = $board->fetch()) {
 		if ($v["u"]=="Dealer" || $v["u"]=="deer" || $v["u"]=="username" || $v["u"]=="bank") continue;
 		echo "<li>".$v["u"]." has ".$v["coins"]." DeerCoin</li>";
 	}

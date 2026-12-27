@@ -57,7 +57,8 @@ function giveUserFile($contents, $filename = "vid.mp4", $mime = "video/mp4") {
 //main calculate image search results
 function queryAPI($params) {
 	//main put in flickr api key
-	$params["api_key"] = parse_ini_file("/var/www/php/pass.ini")["flickr"];
+	require_once __DIR__ . "/config.php";
+	$params["api_key"] = cfg("FLICKR_API_KEY", "flickr", "");
 	$params['format']  = 'php_serial';
 
 	//build the API URL to call

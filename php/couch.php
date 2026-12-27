@@ -1,6 +1,18 @@
 <?php
 /**The functions used by CouchDB. This should be the ONLY TIME they are curl-ed.*/
 
+require_once __DIR__ . '/config.php';
+
+/** Base URL of the CouchDB server (configurable for Kubernetes / Fleet). */
+function couchBaseUrl(): string {
+	return rtrim(cfg('COUCH_URL', null, 'http://127.0.0.1:5984'), '/');
+}
+
+/** CouchDB "user:password" credential string. */
+function couchAuth(): string {
+	return cfg('COUCH_AUTH', 'couch', '');
+}
+
 //blank for game matches
 $blankDefault = array(
 	'x'=>'x'
@@ -19,9 +31,9 @@ function sanitiseDoc($doc) {
 //main get database
 function getDatabase($folder) {
 	$curl = curl_init();
-	curl_setopt($curl, CURLOPT_URL, 'http://127.0.0.1:5984/'.rawurlencode($folder)."/_all_docs");
+	curl_setopt($curl, CURLOPT_URL, couchBaseUrl().'/'.rawurlencode($folder)."/_all_docs");
 	curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
-	curl_setopt($curl, CURLOPT_USERPWD, parse_ini_file("/var/www/php/pass.ini")["couch"]);
+	curl_setopt($curl, CURLOPT_USERPWD, couchAuth());
 	curl_setopt($curl, CURLOPT_CUSTOMREQUEST, "GET");
 	$ret = curl_exec($curl);
 	curl_close($curl);
@@ -30,9 +42,9 @@ function getDatabase($folder) {
 //main get any document, but don't check if it exists
 function getDocUnsafe($folder,$loc) {
 	$curl = curl_init();
-	curl_setopt($curl, CURLOPT_URL, 'http://127.0.0.1:5984/'.rawurlencode($folder)."/".rawurlencode($loc));
+	curl_setopt($curl, CURLOPT_URL, couchBaseUrl().'/'.rawurlencode($folder)."/".rawurlencode($loc));
 	curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
-	curl_setopt($curl, CURLOPT_USERPWD, parse_ini_file("/var/www/php/pass.ini")["couch"]);
+	curl_setopt($curl, CURLOPT_USERPWD, couchAuth());
 	curl_setopt($curl, CURLOPT_CUSTOMREQUEST, "GET");
 	$ret = curl_exec($curl);
 	curl_close($curl);
@@ -62,10 +74,10 @@ function setDoc($folder,$loc = null,$doc = null) {
 	$loc = strtolower($loc);
 
 	$curl = curl_init();
-	curl_setopt($curl, CURLOPT_URL, 'http://127.0.0.1:5984/'.rawurlencode($folder)."/".rawurlencode($loc));
+	curl_setopt($curl, CURLOPT_URL, couchBaseUrl().'/'.rawurlencode($folder)."/".rawurlencode($loc));
 	curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
 	curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($doc));
-	curl_setopt($curl, CURLOPT_USERPWD, parse_ini_file("/var/www/php/pass.ini")["couch"]);
+	curl_setopt($curl, CURLOPT_USERPWD, couchAuth());
 	curl_setopt($curl, CURLOPT_CUSTOMREQUEST, "PUT");
 	$ret = curl_exec($curl);
 	curl_close($curl);

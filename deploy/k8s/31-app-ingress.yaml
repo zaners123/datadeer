@@ -1,0 +1,27 @@
+# Ingress for datadeer.net. Assumes an ingress controller (e.g. Traefik, which
+# ships with RKE2/Rancher) and cert-manager for TLS. Adjust annotations and the
+# issuer/host to match your cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: datadeer-web
+  namespace: datadeer
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - datadeer.net
+      secretName: datadeer-tls
+  rules:
+    - host: datadeer.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: datadeer-web
+                port:
+                  number: 80

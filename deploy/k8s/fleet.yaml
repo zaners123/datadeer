@@ -1,0 +1,24 @@
+# Rancher Fleet bundle definition.
+#
+# Fleet discovers this file and bundles every manifest in this directory,
+# applying them to the clusters targeted by the GitRepo that references this
+# path (see deploy/fleet-gitrepo.example.yaml).
+#
+# The example Secret (11-secret.example.yaml) is excluded here so placeholder
+# credentials are never applied; supply the real Secret out-of-band
+# (SealedSecrets / External Secrets / sealed `kubectl apply`).
+defaultNamespace: datadeer
+
+helm: {}
+
+kustomize: {}
+
+# Do not deploy the example secret with its placeholder values.
+targetCustomizations: []
+
+# Resources Fleet should ignore when diffing (none for now).
+diff:
+  comparePatches: []
+
+# Exclude the example secret from the bundle.
+# (Fleet honors .fleetignore; see the file next to this one.)
