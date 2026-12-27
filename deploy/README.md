@@ -24,6 +24,8 @@ deploy/
     11-secret.example.yaml       # EXAMPLE ONLY — real secret supplied out-of-band
     30-app-deployment.yaml       # web Deployment + Service
     31-app-ingress.yaml          # Ingress (nginx + cert-manager Cloudflare DNS-01)
+    40-couchdb.yaml              # CouchDB StatefulSet + Service (in-cluster)
+    41-couchdb-setup-job.yaml    # Helm-hook job: single-node + create app DBs
     fleet.yaml                   # Fleet bundle options
     .fleetignore                 # excludes the example secret
   optional-selfhosted-postgres/  # NOT in the Fleet bundle — only for local/dev
@@ -33,10 +35,13 @@ deploy/
   fleet-gitrepo.example.yaml     # GitRepo CR registering this repo with Fleet
 ```
 
-**Database:** the app connects to an **internal/managed PostgreSQL** server
-(prod does NOT run a DB pod). Apply `db/schema.sql` to that server once, and set
-`DB_HOST` (its address) in the Secret. To run Postgres in-cluster instead for
-local/dev, see `optional-selfhosted-postgres/`.
+**Databases:** the app uses two.
+- **PostgreSQL** — an **internal/managed** server (prod does NOT run a PG pod).
+  Apply `db/schema.sql` to it once and set `DB_HOST` in the Secret. For local/dev
+  you can run PG in-cluster instead (`optional-selfhosted-postgres/`).
+- **CouchDB** — runs **in-cluster** (`40-couchdb.yaml`; the only service using
+  it). `41-couchdb-setup-job.yaml` enables single-node mode and creates the app
+  databases (`finance, gamematch, hits, profile, share, todo, tracker`).
 
 ## Configuration (environment variables)
 
@@ -51,8 +56,10 @@ Secret (secret):
 | `DB_NAME`           | ConfigMap  | Database name (`datadeer`)                |
 | `DB_USER`           | ConfigMap  | App DB role (`website`)                   |
 | `DB_PASSWORD`       | **Secret** | App DB role password                      |
-| `COUCH_URL`         | ConfigMap  | CouchDB base URL                          |
-| `COUCH_AUTH`        | **Secret** | CouchDB `user:password`                   |
+| `COUCH_URL`         | ConfigMap  | CouchDB base URL (`http://datadeer-couchdb:5984`) |
+| `COUCHDB_USER`      | ConfigMap  | CouchDB admin user (`admin`)              |
+| `COUCH_AUTH`        | **Secret** | CouchDB `user:password` (app auth)        |
+| `COUCHDB_PASSWORD`  | **Secret** | CouchDB admin password (pod; = COUCH_AUTH pw) |
 | `RECAPTCHA_SECRET`  | **Secret** | Google reCAPTCHA secret (signup)          |
 | `FLICKR_API_KEY`    | **Secret** | Flickr image search key                   |
 | `DB_CONNECTION`     | ConfigMap  | `pgsql` for the bundled Laravel `rocks/`  |

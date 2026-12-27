@@ -1,0 +1,64 @@
+# One-time (idempotent) CouchDB bootstrap: enable single-node mode (creates the
+# _users/_replicator/_global_changes system DBs) and create the application
+# databases the app expects (it writes docs but never creates databases).
+# Runs as a Helm hook so Fleet re-applies it on every install/upgrade.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: datadeer-couchdb-setup
+  namespace: datadeer
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: datadeer-couchdb-setup
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 100
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: setup
+          image: curlimages/curl:8.11.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: COUCH_URL
+              valueFrom:
+                configMapKeyRef: { name: datadeer-config, key: COUCH_URL }
+            - name: COUCHDB_USER
+              valueFrom:
+                configMapKeyRef: { name: datadeer-config, key: COUCHDB_USER }
+            - name: COUCHDB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: datadeer-secrets, key: COUCHDB_PASSWORD }
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -u
+              AUTH="$COUCHDB_USER:$COUCHDB_PASSWORD"
+              echo "waiting for CouchDB at $COUCH_URL ..."
+              i=0
+              until curl -sf -u "$AUTH" "$COUCH_URL/_up" >/dev/null 2>&1; do
+                i=$((i+1)); [ "$i" -gt 60 ] && echo "CouchDB not ready, giving up" && exit 1
+                sleep 2
+              done
+              echo "enabling single-node (creates system DBs) ..."
+              curl -s -u "$AUTH" -H 'Content-Type: application/json' -X POST "$COUCH_URL/_cluster_setup" \
+                -d "{\"action\":\"enable_single_node\",\"username\":\"$COUCHDB_USER\",\"password\":\"$COUCHDB_PASSWORD\",\"bind_address\":\"0.0.0.0\",\"port\":5984,\"singlenode\":true}" ; echo
+              for db in _users _replicator _global_changes finance gamematch hits profile share todo tracker; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' -u "$AUTH" -X PUT "$COUCH_URL/$db")
+                echo "PUT /$db -> $code"   # 201 created, 412 already exists
+              done
+              echo "CouchDB bootstrap complete"
