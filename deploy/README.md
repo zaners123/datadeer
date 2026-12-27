@@ -67,24 +67,29 @@ Then run `db/schema.sql` to ensure constraints/grants. **Note:** the `remember`
 table's `rememberkey` is now a SHA-256 *hash*; legacy plaintext tokens will not
 validate, so users simply re-authenticate once (their accounts are unaffected).
 
-## CI/CD (build is automated — no manual image push)
+## CI/CD (build is automated — no hand-issued credentials)
 
-`.gitlab-ci.yml` drives the pipeline on every push:
+The GitLab runner is a single **shell executor** with host Docker (the same host
+that builds the `raven` project), so `.gitlab-ci.yml` calls the host docker
+daemon directly (not kaniko — `image:`/`services:` are ignored on a shell
+executor). Auth uses the predefined `CI_JOB_TOKEN`-based `$CI_REGISTRY*`
+variables; nothing to supply.
 
-1. **build** — kaniko builds `deploy/Dockerfile` and pushes
-   `reg.devops.dwxenterprises.net/yeehawitsjake/datadeer:<short-sha>` (and a
-   `:<branch-slug>` tag). Auth is the automatic `CI_JOB_TOKEN`; no secrets to
-   supply.
-2. **release** — rewrites the Deployment's image tag to that immutable SHA and
-   commits it back (`[skip ci]`), so Fleet redeploys exactly what CI built.
+**build** pushes three tags of `reg.devops.dwxenterprises.net/yeehawitsjake/datadeer`:
+`:$CI_COMMIT_SHA` (immutable), `:$CI_COMMIT_REF_SLUG` (e.g. `:dwx-update`), and
+`:0.0.$CI_PIPELINE_IID` (SemVer, for Fleet image-scan ordering).
 
-Full loop: **push → CI builds+pushes image & bumps manifest → Fleet syncs → rollout.**
+**Deploy loop:** push → CI builds+pushes → Fleet syncs the manifests → rollout.
 (Fleet does not build images; GitLab CI does.)
 
-One-time GitLab setup (**Settings → CI/CD → Variables**): add `DEPLOY_TOKEN`, a
-Project/Group Access Token with `write_repository`, masked — used by the
-`release` stage to push the tag-bump commit. Without it, the image still builds
-and pushes; you'd just pin the tag manually.
+Image pull: the registry is private, so the web Deployment references a
+read-only pull secret **`datadeer-pull`** (a `read_registry` GitLab deploy token,
+created in the `datadeer` namespace out-of-band — not in git).
+
+Release automation (enable after the first healthy deploy): either switch the
+Deployment image to a Fleet **image-scan** marker on the `0.0.N` SemVer tags
+(matches raven; Fleet writes the new tag back to git), or add a CI commit-bump.
+Until then the Deployment pins `:dwx-update` with `imagePullPolicy: Always`.
 
 A manual build is only needed for local testing:
 `docker build -f deploy/Dockerfile -t reg.devops.dwxenterprises.net/yeehawitsjake/datadeer:dev .`
