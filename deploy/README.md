@@ -25,7 +25,7 @@ deploy/
     20-postgres-init-configmap.yaml  # role creation + schema (first-boot initdb)
     21-postgres-statefulset.yaml # Postgres 16 + PVC + headless service
     30-app-deployment.yaml       # web Deployment + Service
-    31-app-ingress.yaml          # Ingress (Traefik + cert-manager)
+    31-app-ingress.yaml          # Ingress (nginx + cert-manager Cloudflare DNS-01)
     fleet.yaml                   # Fleet bundle options
     .fleetignore                 # excludes the example secret
   fleet-gitrepo.example.yaml     # GitRepo CR registering this repo with Fleet

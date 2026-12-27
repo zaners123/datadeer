@@ -1,15 +1,16 @@
-# Ingress for datadeer.net. Assumes an ingress controller (e.g. Traefik, which
-# ships with RKE2/Rancher) and cert-manager for TLS. Adjust annotations and the
-# issuer/host to match your cluster.
+# Production ingress for datadeer.net.
+# The dwxenterprises SLC cluster uses the nginx ingress controller and the
+# cert-manager Cloudflare DNS-01 issuer (letsencrypt-prod-nginx-cf), as all the
+# *.dwxenterprises.net sites do. Adjust host/issuer if you deploy elsewhere.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: datadeer-web
   namespace: datadeer
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
+    cert-manager.io/cluster-issuer: letsencrypt-prod-nginx-cf
 spec:
-  ingressClassName: traefik
+  ingressClassName: nginx
   tls:
     - hosts:
         - datadeer.net
