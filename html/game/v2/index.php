@@ -129,29 +129,32 @@
 
 			<h2>Continue Game</h2>
 			<ul><?php
-				$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+				require_once "/var/www/php/db.php";
+				$conn = getPDO("userdata");
 
-				$query = sprintf("select id,round((UNIX_TIMESTAMP(NOW())-time_start)/60,2) as ago from game join game_turn using (id) where time_end=0 and user='%s' order by id desc limit 5;",
-					mysqli_escape_string($conn,$_SESSION["username"])
+				$res = dbExec($conn,
+					'select id, round(cast((extract(epoch from now()) - time_start)/60 as numeric), 2) as ago
+					 from game join game_turn using (id)
+					 where time_end = 0 and "user" = :u order by id desc limit 5',
+					['u' => $_SESSION["username"]]
 				);
-
-				$res = mysqli_query($conn, $query);
-				while ($row = mysqli_fetch_assoc($res)) {
-					echo "<li><a class='black' href='minesweeper/play.php?id=".$row["id"]."'>Game #".$row["id"]." - Started ".$row["ago"]." minutes ago</a> </li>";
+				while ($row = $res->fetch()) {
+					echo "<li><a class='black' href='minesweeper/play.php?id=".htmlspecialchars($row["id"])."'>Game #".htmlspecialchars($row["id"])." - Started ".htmlspecialchars($row["ago"])." minutes ago</a> </li>";
 				}
 				?></ul>
 		</div>
 		<div class="rightHalf">
 			<h2>Leaderboard</h2>
 			<?php foreach ($boardSizes as $size) {
-				echo "<h3>$size[1]: $size[0] mines</h3>";
-				$query = sprintf("select user,time_end-time_start as sec from game join game_turn using (id) where time_start < time_end and size='%s' order by sec limit 6;",
-					$size[0]
+				echo "<h3>".htmlspecialchars($size[1]).": ".htmlspecialchars($size[0])." mines</h3>";
+				$res = dbExec($conn,
+					'select "user", time_end - time_start as sec from game join game_turn using (id)
+					 where time_start < time_end and size = :size order by sec limit 6',
+					['size' => $size[0]]
 				);
-				$res = mysqli_query($conn, $query);
 				echo "<ol>";
-				while ($row = mysqli_fetch_assoc($res)) {
-					echo "<li>".$row["user"]." - ".round($row["sec"],4)."</li>";
+				while ($row = $res->fetch()) {
+					echo "<li>".htmlspecialchars($row["user"])." - ".round($row["sec"],4)."</li>";
 				}
 				echo "</ol>";
 			}?>

@@ -1,0 +1,51 @@
+# DataDeer CI/CD
+# -----------------------------------------------------------------------------
+# Runner: single SHELL executor (runner 44) with host Docker installed — the
+# same host that builds the `raven` project. On a shell executor GitLab ignores
+# `image:`/`services:`, so we call the host docker daemon directly (no kaniko).
+#
+# Auth to the GitLab container registry uses the predefined, CI_JOB_TOKEN-based
+# $CI_REGISTRY* variables — no hand-issued credentials.
+#
+#   $CI_REGISTRY_IMAGE == reg.devops.dwxenterprises.net/yeehawitsjake/datadeer
+#
+# Tags pushed each build:
+#   :$CI_COMMIT_SHA        immutable, exact commit
+#   :$CI_COMMIT_REF_SLUG   moving branch tag (e.g. :dwx-update) — deployed today
+#   :0.0.$CI_PIPELINE_IID  SemVer, for Fleet image-scan ordering (see note below)
+#
+# Deploy today pins :dwx-update (imagePullPolicy: Always). Once we've confirmed
+# the app is healthy in SLC, we switch the Deployment to Fleet image-scan on the
+# 0.0.N SemVer tags (or a CI commit-bump) so new builds roll out automatically.
+# -----------------------------------------------------------------------------
+
+stages:
+  - build
+
+variables:
+  # Use the :443 proxy host literally. $CI_REGISTRY / $CI_REGISTRY_IMAGE resolve
+  # to the direct registry port :5005, which is NOT reachable from the runner
+  # host — the login there times out. The $CI_REGISTRY_USER/$CI_REGISTRY_PASSWORD
+  # (CI_JOB_TOKEN) creds work fine against 443.
+  REGISTRY_HOST: "reg.devops.dwxenterprises.net"
+  IMAGE_NAME: "reg.devops.dwxenterprises.net/yeehawitsjake/datadeer"
+
+build-image:
+  stage: build
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "https://$REGISTRY_HOST"
+    - docker build --pull -f deploy/Dockerfile
+        -t "$IMAGE_NAME:$CI_COMMIT_SHA"
+        -t "$IMAGE_NAME:$CI_COMMIT_REF_SLUG"
+        -t "$IMAGE_NAME:0.0.$CI_PIPELINE_IID" .
+    - docker push "$IMAGE_NAME:$CI_COMMIT_SHA"
+    - docker push "$IMAGE_NAME:$CI_COMMIT_REF_SLUG"
+    - docker push "$IMAGE_NAME:0.0.$CI_PIPELINE_IID"
+  after_script:
+    - docker logout "https://$REGISTRY_HOST" || true
+    # Be a good neighbour on the shared host docker daemon (single runner, no
+    # build concurrency): drop dangling layers left by this build.
+    - docker image prune -f || true
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'

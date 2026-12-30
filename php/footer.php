@@ -1,4 +1,5 @@
 <footer class="foot c"><div class="white"><?php
+require_once __DIR__ . '/config.php';
 $bottomTexts = [
 	"Make sure you watch out for datadeer on the road",
 	"Wow, I need a graphic designer...",
@@ -16,7 +17,7 @@ $bottomTexts = [
 	"Now on Netscape Navigator 9.0.0.6",
 	"<a class='white' href='/dog'>Now with so many dogs</a>",
 	"Stop being reasonable, this is the Internet!",
-	"There's no place like ".$_SERVER['REMOTE_ADDR'],
+	"There's no place like ".clientIP(),
 	"A bit of beauty",
 	"Now with two deers!",
 	"I came here to kick butt and say no more than eighteen words, and I'm all out of ",

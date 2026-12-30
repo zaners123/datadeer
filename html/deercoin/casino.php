@@ -3,7 +3,7 @@
 <?php require "/var/www/php/bodyTop.php"; ?>
 <?php
 require "/var/www/php/deercoinLib.php";
-$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+$conn = getPDO("userdata");
 ?>
 <h1>Casino</h1>
 <h2>Don't spam the buttons, click max like once per second or it will say "Error"</h2>

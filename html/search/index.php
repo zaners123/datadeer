@@ -40,33 +40,29 @@ if (!empty($pageSearch)) {
 	<div class="tab"><br><br><br>
 		<?php
 		//search in SQL
-		$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"search");
-		$query = sprintf(
-			'select urlid from keyword where keyword="%s" limit 50',
-			mysqli_real_escape_string($conn, $pageSearch)
+		require_once "/var/www/php/db.php";
+		$conn = getPDO("search");
+		$res = dbExec($conn,
+			'select urlid from keyword where keyword = :kw limit 50',
+			['kw' => $pageSearch]
 		);
-		$res = mysqli_query($conn,$query);
-
-
+		$urlIdRows = $res->fetchAll();
 
 		//after all sql, start session and go
-		if (mysqli_num_rows($res) == 0) {
-			echo "No results found for search \"".$pageSearch."\"";
+		if (count($urlIdRows) == 0) {
+			echo "No results found for search \"".htmlspecialchars($pageSearch)."\"";
 		} else {
 			echo "<ol id='resultsOL'>";
-			while ($urlIDs = mysqli_fetch_assoc($res)) {
-
-				$query = sprintf(
-					'select * from url where urlid="%s"',
-					mysqli_real_escape_string($conn, $urlIDs["urlid"])
+			foreach ($urlIdRows as $urlIDs) {
+				$page = dbRow($conn,
+					'select * from url where urlid = :urlid',
+					['urlid' => $urlIDs["urlid"]]
 				);
-
-				$page = mysqli_fetch_assoc(mysqli_query($conn,$query));
-				echo "<li><a href=\"".$page["url"]."\">".$page["title"]."</a><br><div class=\"tab\">".$page["description"]."</div></li>";
+				if (!$page) continue;
+				echo "<li><a href=\"".htmlspecialchars($page["url"])."\">".htmlspecialchars($page["title"])."</a><br><div class=\"tab\">".htmlspecialchars($page["description"])."</div></li>";
 			}
 			echo "</ol>";
-		}
-		mysqli_close($conn);?>
+		}?>
 		<script>
 	    document.onkeypress = function (e) {
 	        let get = window.event?event:e;

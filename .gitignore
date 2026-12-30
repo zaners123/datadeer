@@ -63,3 +63,6 @@ leaflet*
 *.xz
 *.zip
 
+# Deployment config that must be tracked despite the broad patterns above.
+!/deploy/docker/php.ini
+

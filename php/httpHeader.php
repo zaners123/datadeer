@@ -1,10 +1,24 @@
 <?php
 header("Deer: Beautiful");
 header("X-Frame-Options: SAMEORIGIN");
-header("X-XSS-Protection: 1; mode=block");
-header("Strict-Transport-Security: max-age=31536000; includeSubDomains");
+// X-XSS-Protection is deprecated and can introduce vulnerabilities in some
+// browsers; a Content-Security-Policy is the modern replacement.
 header("X-Content-Type-Options: nosniff");
 header("Referrer-Policy: no-referrer");
-//delicious cookie, yum!
-//$flavor=array("Chocolate_Chip","Frosted_Cookie","Iced_Cookie","Golden_Cookie","Burnt_Cookie","Gingerbread_Cookie","Peanutbutter_Cookie","Fortune_Cookie","Almond_Biscut","Butter_Pecan","Carrot_Cake","Oatmeal_Cookie","Christmas_Cookie","Short_Bread","Snickerdoodle","Sugar_Cookie");
-//setcookie("delicious-cookie",$flavor[array_rand($flavor,1)]);
+header("Strict-Transport-Security: max-age=31536000; includeSubDomains");
+
+// Content-Security-Policy. The site currently relies on some inline scripts and
+// styles (e.g. owoify, randomback, inline onclick handlers), so 'unsafe-inline'
+// is included for now; tightening this to nonces is tracked as follow-up work.
+// External script origins actually used by the site are allow-listed.
+header(
+	"Content-Security-Policy: " .
+	"default-src 'self'; " .
+	"img-src 'self' data: https:; " .
+	"style-src 'self' 'unsafe-inline'; " .
+	"script-src 'self' 'unsafe-inline' https://www.google.com https://www.gstatic.com; " .
+	"frame-src 'self' https://www.google.com; " .
+	"object-src 'none'; " .
+	"base-uri 'self'; " .
+	"frame-ancestors 'self'"
+);

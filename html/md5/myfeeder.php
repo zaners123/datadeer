@@ -1,9 +1,9 @@
 <?php
 require_once "lib.php";
-$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"md5");
+$conn = getPDO("md5");
 
 //start on clean slate?
-//mysqli_query($conn,'delete from hashes');
+//$conn->exec('delete from hashes');
 //add($conn,"");
 
 //set_time_limit(5);

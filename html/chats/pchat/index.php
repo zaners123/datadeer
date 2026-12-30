@@ -21,27 +21,26 @@
 
 <br>
 <?php
-$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+require_once "/var/www/php/db.php";
+$conn = getPDO("userdata");
+$me = $_SESSION["username"];
 
 //echo recent 5 messages
 
 echo "<h1 style='display: inline'>Recent Messages:</h1><br><h2 style='display: inline'><br>";
-$sql = sprintf(
-	'select * from pchat where (msgto="%s" or msgfrom="%s") order by msgtime desc limit 5',
-	mysqli_real_escape_string($conn, $_SESSION["username"]),
-	mysqli_real_escape_string($conn, $_SESSION["username"])
-);// order by msgtime desc
-//echo $sql;
-$sqlres = mysqli_query($conn,$sql);
-while ($r = mysqli_fetch_array($sqlres)) {
+$sqlres = dbExec($conn,
+	'select * from pchat where (msgto = :me1 or msgfrom = :me2) order by msgtime desc limit 5',
+	['me1' => $me, 'me2' => $me]
+);
+while ($r = $sqlres->fetch()) {
 	$msg = substr($r["msg"], 0, 32);
 	$msg = preg_replace("/\n/"," ",$msg);
-	if ($_SESSION["username"]===$r["msgfrom"]) {
+	if ($me===$r["msgfrom"]) {
 		$name = $r["msgto"];
 	} else {
 		$name = $r["msgfrom"];
 	}
-	echo "<a href='chatroom.php?user=".$name."'>".$r["msgfrom"].">".$r["msgto"]."</a>: ".$msg."<br>";
+	echo "<a href='chatroom.php?user=".urlencode($name)."'>".htmlspecialchars($r["msgfrom"]).">".htmlspecialchars($r["msgto"])."</a>: ".htmlspecialchars($msg)."<br>";
 }
 
 
@@ -50,16 +49,14 @@ while ($r = mysqli_fetch_array($sqlres)) {
 //echo your friends sorted by recency
 
 echo "<br><br></h2><h1 style='display: inline'>Recent Friends:</h1><br><h2 style='display: inline'>";
-$sql = sprintf(
 //if to or from them, sort by time
-	'select distinct MAX(msgtime),msgfrom,msgto from pchat where (msgto="%s" or msgfrom="%s") group by msgfrom,msgto order by MAX(msgtime) desc',
-	mysqli_real_escape_string($conn, $_SESSION["username"]),
-	mysqli_real_escape_string($conn, $_SESSION["username"])
-);// order by msgtime desc
-//echo $sql;
-$sqlres = mysqli_query($conn,$sql);
+$sqlres = dbExec($conn,
+	'select max(msgtime) as msgtime, msgfrom, msgto from pchat
+	 where (msgto = :me1 or msgfrom = :me2) group by msgfrom, msgto order by max(msgtime) desc',
+	['me1' => $me, 'me2' => $me]
+);
 $listed = array();
-while ($r = mysqli_fetch_array($sqlres)) {
+while ($r = $sqlres->fetch()) {
 	if ($r["msgto"]==="") continue;
 	//echo implode(",",$r);
 	if ($_SESSION["username"]===$r["msgfrom"]) {
@@ -71,7 +68,7 @@ while ($r = mysqli_fetch_array($sqlres)) {
 		$name = $r["msgfrom"];
 		$listed[$r["msgfrom"]]="1";
 	}
-	echo "<a href='chatroom.php?user=".$name."'>".$name."</a><br>";
+	echo "<a href='chatroom.php?user=".urlencode($name)."'>".htmlspecialchars($name)."</a><br>";
 	//$listed[] = ucfirst($r["msgfrom"]).">".$r["msgto"];
 }
 echo "</h2>";
@@ -81,7 +78,6 @@ echo "</h2>";
 
 
 
-mysqli_close($conn);
 //echo json_encode($rows);
 ?>
 

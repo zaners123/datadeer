@@ -42,7 +42,7 @@ class TicTacToeBoard extends GameBoard {
 
 	public function takeInput() {
 		//stop input when <2 users in game
-		$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+		$conn = getPDO("userdata");
 		if ($this->getNumPlayers($conn, $this->id)<2) return;
 		//stop input if its not your turn
 		if (self::getActivePlayer($conn, $this->id) !== $_SESSION["username"]) return;
@@ -56,7 +56,6 @@ class TicTacToeBoard extends GameBoard {
 			$this->toggleTurn($conn);
 			$this->sqlUpdateBoard();
 		}
-		mysqli_close($conn);
 	}
 
 	public function canPlayerJoinGame($conn, $players) {
@@ -81,7 +80,7 @@ class TicTacToeBoard extends GameBoard {
 		} else if ($this->isTied()){
 			$state = "TIED";
 		}
-		$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+		$conn = getPDO("userdata");
 		return json_encode(array(
 			"state"=>$state,
 			"board"=>$this->board,

@@ -11,16 +11,17 @@ if (isset($_POST["adduser"])) {
 		echo "ERR USER INPUT";exit;
 	}
 	//add a user
-	$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"fbla");
-	$query = sprintf(
-		'insert into students (admin,firstname,lastname,grade) values ("%s","%s","%s",%s)',
-		mysqli_real_escape_string($conn, $_SESSION["username"]),
-		mysqli_real_escape_string($conn, $_POST["firstname"]),
-		mysqli_real_escape_string($conn, $_POST["lastname"]),
-		mysqli_real_escape_string($conn, $_POST["grade"])
+	require_once "/var/www/php/db.php";
+	$conn = getPDO("fbla");
+	dbExec($conn,
+		'insert into students (admin, firstname, lastname, grade) values (:admin, :first, :last, :grade)',
+		[
+			'admin' => $_SESSION["username"],
+			'first' => $_POST["firstname"],
+			'last'  => $_POST["lastname"],
+			'grade' => (int)$_POST["grade"],
+		]
 	);
-	mysqli_query($conn,$query);
-	mysqli_close($conn);
 }
 
 

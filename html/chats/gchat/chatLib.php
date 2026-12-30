@@ -1,39 +1,33 @@
 <?php
 
+require_once "/var/www/php/db.php";
+
 function addChat($room,$username,$chat) {
-	$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"]);
+	$conn = getPDO("userdata");
 
 //                        data = data.split(/[<>]/).join("").split("\\n").join("<br>");
 	$chat = preg_replace("/[<>]/","",$chat);
 	$chat = preg_replace("/\n/","<br>&emsp;",$chat);
 
-	mysqli_select_db($conn,"userdata");
-
 	if ($room == "anonymous") $username = "anon";
 
-	$query = sprintf(
-		'insert into chat (username,room,text) values ("%s","%s","%s")',
-		mysqli_real_escape_string($conn, $username),
-		mysqli_real_escape_string($conn, $room),
-		mysqli_real_escape_string($conn, $chat)
+	dbExec($conn,
+		'insert into chat (username, room, text) values (:u, :room, :text)',
+		['u' => $username, 'room' => $room, 'text' => $chat]
 	);
-	mysqli_query($conn,$query);
-	mysqli_close($conn);
-
 }
 /**Takes the text of that chatroom and reads it*/
 function readChat($room) {
 	if ($room == "suggest") return "PRIVATE";
-	$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
-	$sql = sprintf(
-		'select username,text from chat where room="%s"',
-		mysqli_real_escape_string($conn, $room)
+	$conn = getPDO("userdata");
+	$sqlres = dbExec($conn,
+		'select username, text from chat where room = :room',
+		['room' => $room]
 	);
-	$sqlres = mysqli_query($conn,$sql);
 
 	$rows = array();
 	require_once "/var/www/php/couch.php";
-	while ($r = mysqli_fetch_array($sqlres)) {
+	while ($r = $sqlres->fetch()) {
 		//echo implode(",",$r);
 
 
@@ -66,6 +60,5 @@ function readChat($room) {
 		//add row/chat to chats sent
 		$rows[] = $row;
 	}
-	mysqli_close($conn);
 	return json_encode($rows);
 }

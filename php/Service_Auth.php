@@ -1,5 +1,23 @@
 <?php
 
+require_once __DIR__ . '/db.php';
+
+/**
+ * Authentication / session service.
+ *
+ * Rewritten to use PDO prepared statements against PostgreSQL. Previously every
+ * query was assembled with sprintf()+mysqli_real_escape_string(), which is
+ * fragile and was the root of the site's SQL-injection risk. All user input is
+ * now bound as parameters.
+ *
+ * Security hardening in this file:
+ *  - Prepared statements everywhere (no string-built SQL).
+ *  - "Remember me" tokens are stored *hashed* (SHA-256) so a database leak does
+ *    not hand an attacker working login cookies.
+ *  - Token comparison uses hash_equals() (constant time).
+ *  - Remember cookies are HttpOnly + Secure (when on HTTPS) + SameSite=Lax.
+ *  - Session ID is regenerated on login to prevent session fixation.
+ */
 class Service_Auth {
 
 	private $db = null;
@@ -7,7 +25,6 @@ class Service_Auth {
 	private static $sing = null;
 
 	function __construct() {
-
 	}
 
 	/**
@@ -17,6 +34,7 @@ class Service_Auth {
 	static function sing() {
 		return self::getSingleton();
 	}
+
 	/**
 	 * @return Service_Auth
 	 */
@@ -26,49 +44,61 @@ class Service_Auth {
 	}
 
 	/**
-	 * @param string $database The Database
-	 * @return mysqli
+	 * Returns the shared PDO connection with the given schema selected.
+	 * @param string $database Legacy database name (mapped to a Postgres schema)
+	 * @return PDO
 	 */
-	function getDB(string $database = 'userdata') {
-		if ($this->db != null) {
-			$this->db->mysqli_select_db($database);
-			return $this->db;
-		}
-		return $db = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],$database);
+	function getDB(string $database = 'userdata'): PDO {
+		return $this->db = getPDO($database);
+	}
+
+	/** Hash a remember-me token before it touches the database. */
+	private static function hashToken(string $token): string {
+		return hash('sha256', $token);
+	}
+
+	/** Set a cookie with safe defaults (HttpOnly, Secure on HTTPS, SameSite). */
+	private static function setSecureCookie(string $name, string $value, int $expire): void {
+		$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+			|| (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+		setcookie($name, $value, [
+			'expires'  => $expire,
+			'path'     => '/',
+			'secure'   => $https,
+			'httponly' => true,
+			'samesite' => 'Lax',
+		]);
 	}
 
 	/**
-	 * Returns true if user is remembered
+	 * Returns the username if the (user, key) remember pair is valid, else null.
 	 * @param string $user string rememberuser cookie
-	 * @param string $key string rememberkey cookie
+	 * @param string $key  string rememberkey cookie
 	 * @return string|null
 	 */
-	function isRemembered(string $user,string $key) {
-		$user = preg_replace("/[\W]/","",$user);
-		$conn = $this->getDB("userdata");
-		$res = mysqli_query($conn,sprintf(
-			'select rememberuser from remember where rememberuser="%s" and rememberkey="%s"',
-			mysqli_real_escape_string($conn, $user),
-			mysqli_real_escape_string($conn, $key)
-		));
-		$rows = mysqli_num_rows($res);
-		mysqli_close($conn);
-		if ($rows !== 0) {
+	function isRemembered(string $user, string $key) {
+		$user = self::filterUsername($user);
+		if ($user === null || $key === '') return null;
+		$conn = $this->getDB('userdata');
+		$stored = dbValue($conn,
+			'select rememberkey from remember where rememberuser = ?',
+			[$user]
+		);
+		if ($stored !== null && hash_equals((string)$stored, self::hashToken($key))) {
 			return $user;
-		} else {
-			return null;
 		}
+		return null;
 	}
 
 	/**
 	 * Tries remembering user with cookies and signing them in
 	 */
 	function tryRememberingUser() {
-		if (!array_key_exists("rememberuser",$_COOKIE)||!array_key_exists("rememberuser",$_COOKIE)) return;
+		if (!array_key_exists("rememberuser", $_COOKIE) || !array_key_exists("rememberkey", $_COOKIE)) return;
 		$user = $_COOKIE["rememberuser"];
 		$key = $_COOKIE["rememberkey"];
-		if ($this->getUser()!=null) return;
-		$user = $this->isRemembered($user,$key);
+		if ($this->getUser() != null) return;
+		$user = $this->isRemembered($user, $key);
 		if ($user) {
 			$this->setUser($user);
 		}
@@ -78,32 +108,31 @@ class Service_Auth {
 	 * @param string $user
 	 * @return string|null
 	 */
-	static function filterUsername(string $user) {
-		if ($user==null) return null;
-		$user = preg_replace("/[\W]/","",strtolower($user));
-		if (is_array($user)) return null;
-		if (preg_match('/[\W]/',$user)) return null;
-		if (strlen($user) < 4 || strlen($user)>30) return null;
+	static function filterUsername($user) {
+		if ($user == null || is_array($user)) return null;
+		$user = preg_replace("/[\W]/", "", strtolower($user));
+		if (preg_match('/[\W]/', $user)) return null;
+		if (strlen($user) < 4 || strlen($user) > 30) return null;
 		return $user;
 	}
 
 	/**Filters password to an allowed password. Returns valid password, or null on error
 	 * @param string $password
 	 * @return string|null
-	*/
-	private static function filterPassword(string $password) {
-		if ($password==null) return null;
+	 */
+	private static function filterPassword($password) {
+		if ($password == null || is_array($password)) return null;
 		if (strlen($password) < 4 || strlen($password) > 7000) return null;
 		return $password;
 	}
 
 	static function setUser($user) {
-		if ($user==null) return;
+		if ($user == null) return;
 		$_SESSION["username"] = self::filterUsername($user);
 	}
 
 	static function getUser() {
-		if (array_key_exists("username",$_SESSION)) {
+		if (isset($_SESSION) && array_key_exists("username", $_SESSION)) {
 			return $_SESSION["username"];
 		} else {
 			return null;
@@ -111,38 +140,58 @@ class Service_Auth {
 	}
 
 	function setRememberMeKey($username) {
-		$conn = $this->getDB();
-		$oldRes = mysqli_query($conn,sprintf(
-			'select * from remember where rememberuser="%s"',
-			mysqli_real_escape_string($conn, $username)
-		));
-		$oldRows = mysqli_num_rows($oldRes);
-		//main if "remember me" key doesn't exist, generate it
-		if ($oldRows === 0) {
-			//generate cryptographically random key for remembering sign in. Key is stored on client and server for authentication
+		$username = self::filterUsername($username);
+		if ($username === null) return false;
+		$conn = $this->getDB('userdata');
+
+		$existingHash = dbValue($conn,
+			'select rememberkey from remember where rememberuser = ?',
+			[$username]
+		);
+
+		if ($existingHash === null) {
+			// generate a cryptographically random token for the client cookie
 			$keyspace = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 			$keyspacelen = strlen($keyspace);
 			$rememberlength = 64;
 			$rememberkey = "";
 			try {
 				for ($i = 0; $i < $rememberlength; ++$i) {
-					$rememberkey .= $keyspace[random_int(0, $keyspacelen-1)];
+					$rememberkey .= $keyspace[random_int(0, $keyspacelen - 1)];
 				}
 			} catch (Exception $e) {
 				error_log("NO ENTROPY FOR REMEMBER COOKIE");
 				return false;
 			}
-			mysqli_query($conn,sprintf(
-				'replace into remember (rememberuser,rememberkey) value ("%s","%s")',
-				mysqli_real_escape_string($conn, $username),
-				mysqli_real_escape_string($conn, $rememberkey)
-			));
+			// Store only the HASH of the token server-side.
+			dbExec($conn,
+				'insert into remember (rememberuser, rememberkey) values (?, ?)
+				 on conflict (rememberuser) do update set rememberkey = excluded.rememberkey',
+				[$username, self::hashToken($rememberkey)]
+			);
 		} else {
-			$rememberkey = mysqli_fetch_assoc($oldRes)["rememberkey"];
+			// A token already exists but we only kept its hash, so we cannot
+			// recover the plaintext. Issue a fresh token instead.
+			$keyspace = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+			$keyspacelen = strlen($keyspace);
+			$rememberkey = "";
+			try {
+				for ($i = 0; $i < 64; ++$i) {
+					$rememberkey .= $keyspace[random_int(0, $keyspacelen - 1)];
+				}
+			} catch (Exception $e) {
+				error_log("NO ENTROPY FOR REMEMBER COOKIE");
+				return false;
+			}
+			dbExec($conn,
+				'update remember set rememberkey = ? where rememberuser = ?',
+				[self::hashToken($rememberkey), $username]
+			);
 		}
-		$expire = time()+60*60*24*365*10;//about 10 years
-		setcookie("rememberuser",$username, $expire);
-		setcookie("rememberkey", $rememberkey,  $expire);
+
+		$expire = time() + 60 * 60 * 24 * 365 * 10; // about 10 years
+		self::setSecureCookie("rememberuser", $username, $expire);
+		self::setSecureCookie("rememberkey", $rememberkey, $expire);
 		return true;
 	}
 
@@ -152,11 +201,12 @@ class Service_Auth {
 	 */
 	function userExists(string $username) {
 		$username = self::filterUsername($username);
-		if ($username==null) return false;
-		return mysqli_num_rows($this->getDB('userdata')->query(sprintf(
-			"select username from accounts where username='%s'",
-			$username
-		))) > 0;
+		if ($username == null) return false;
+		$conn = $this->getDB('userdata');
+		return dbValue($conn,
+			'select username from accounts where username = ?',
+			[$username]
+		) !== null;
 	}
 
 	/**
@@ -168,16 +218,13 @@ class Service_Auth {
 	function createAccount(string $username, string $password) {
 		$username = self::filterUsername($username);
 		$password = self::filterPassword($password);
-		if ($username==null || $password==null) return false;
+		if ($username == null || $password == null) return false;
 		if ($this->userExists($username)) return false;
 		$conn = $this->getDB('userdata');
-		$query = sprintf(
-			'insert into accounts (username,passwordslow) values ("%s","%s")',
-			mysqli_real_escape_string($conn, $_POST["username"]),
-			mysqli_real_escape_string($conn, password_hash($_POST["password"], PASSWORD_DEFAULT))
+		dbExec($conn,
+			'insert into accounts (username, passwordslow) values (?, ?)',
+			[$username, password_hash($password, PASSWORD_DEFAULT)]
 		);
-		mysqli_query($conn,$query);
-		mysqli_close($conn);
 		return true;
 	}
 
@@ -189,25 +236,20 @@ class Service_Auth {
 	 */
 	private function authenticateOld(string $username, string $password, bool $remember) {
 		$conn = $this->getDB('userdata');
-		$oldQuery = sprintf(
-			'select username from accounts where `username`="%s" and `password`="%s"',
-			mysqli_real_escape_string($conn, $username),
-			mysqli_real_escape_string($conn, hash("sha512",$password))
+		$match = dbValue($conn,
+			'select username from accounts where username = ? and password = ?',
+			[$username, hash("sha512", $password)]
 		);
-		$oldRes = mysqli_query($conn,$oldQuery);
-		$oldRows = mysqli_num_rows($oldRes);
-		if ($oldRows === 0) {
+		if ($match === null) {
 			securityLog("Failed old login, too");
 			return false;
-		} else {
-			securityLog("Succeeded SHA512 login; make password_verify login");
-			mysqli_query($conn,sprintf(
-				'replace into accounts (username,`password`,passwordslow) values ("%s",NULL,"%s")',
-				mysqli_real_escape_string($conn, $username),
-				mysqli_real_escape_string($conn, password_hash($password, PASSWORD_DEFAULT))
-			));
-			return true;
 		}
+		securityLog("Succeeded SHA512 login; upgrading to password_verify hash");
+		dbExec($conn,
+			'update accounts set password = NULL, passwordslow = ? where username = ?',
+			[password_hash($password, PASSWORD_DEFAULT), $username]
+		);
+		return true;
 	}
 
 	/**Sees if user can authenticate. Returns yes if they can.
@@ -219,19 +261,19 @@ class Service_Auth {
 	function canAuthenticate(string $username, string $password, bool $remember) {
 		$username = self::filterUsername($username);
 		$password = self::filterPassword($password);
-		if ($username==null || $password==null) return false;
+		if ($username == null || $password == null) return false;
 		$conn = $this->getDB('userdata');
-		$newRes = mysqli_query($conn,sprintf('select `passwordslow` from accounts where username="%s"',mysqli_real_escape_string($conn, $username)));
-		if (!$newRes) return false;
-		$row = mysqli_fetch_assoc($newRes);
-		if (!$row) return false;
-		if (password_verify($password, $row["passwordslow"])) {
+		$row = dbRow($conn,
+			'select passwordslow from accounts where username = ?',
+			[$username]
+		);
+		if ($row === null) return false;
+		if (!empty($row["passwordslow"]) && password_verify($password, $row["passwordslow"])) {
 			securityLog("Successful sign in using secure method");
 			return true;
-		} else {
-			securityLog("Failed new Login, trying old login");
-			return $this->authenticateOld($username,$password,$remember);
 		}
+		securityLog("Failed new Login, trying old login");
+		return $this->authenticateOld($username, $password, $remember);
 	}
 
 	/**
@@ -244,7 +286,7 @@ class Service_Auth {
 	 */
 	function authenticate(string $username, string $password, bool $remember) {
 		if ($this->canAuthenticate($username, $password, $remember)) {
-			$this->authorize($username,$remember);
+			$this->authorize($username, $remember);
 			return true;
 		} else {
 			return false;
@@ -258,6 +300,10 @@ class Service_Auth {
 	 * @return boolean true if it could make a remember cookie
 	 */
 	function authorize(string $username, bool $remember) {
+		// Regenerate the session ID on privilege change to block session fixation.
+		if (session_status() === PHP_SESSION_ACTIVE) {
+			session_regenerate_id(true);
+		}
 		//double check its lowercase
 		self::setUser($username);
 		if ($remember) {

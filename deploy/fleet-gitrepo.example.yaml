@@ -1,0 +1,30 @@
+# Register this repository with Rancher Fleet.
+#
+# Apply this (once) to the Fleet-managing cluster, in the fleet-local or a
+# workspace namespace. Fleet will then watch the GitLab repo and roll out the
+# bundle in deploy/k8s to the matched downstream clusters.
+#
+#   kubectl apply -f deploy/fleet-gitrepo.example.yaml
+#
+# Prereqs:
+#   - A git credential Secret (datadeer-gitlab-creds) granting read access to
+#     the internal GitLab repo, if it is private:
+#       kubectl -n fleet-default create secret generic datadeer-gitlab-creds \
+#         --from-literal=username=<user> --from-literal=password=<deploy-token>
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: datadeer
+  namespace: fleet-default
+spec:
+  repo: https://gitlab.devops.dwxenterprises.net/yeehawitsjake/datadeer.git
+  branch: dwx-update
+  # Only this path is a Fleet bundle.
+  paths:
+    - deploy/k8s
+  clientSecretName: datadeer-gitlab-creds
+  # Match the clusters that should receive DataDeer.
+  targets:
+    - clusterSelector:
+        matchLabels:
+          env: prod

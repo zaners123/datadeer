@@ -1,27 +1,14 @@
 <?php
 require "/var/www/php/startSession.php";
+require_once __DIR__ . '/config.php';
 
 /**
 	May occasionally just yell and exit
  */
 function saveAsset($userfile, $folder,$maxBits) {
-//	$fileExtension = pathinfo($userfile["name"],PATHINFO_EXTENSION);
 	if ($userfile["size"] > $maxBits) {
 		exit("ERR: File too big");
 	}
-
-	$filename = "";
-	$keyspace = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-	$keyspacelen = strlen($keyspace);
-	//NOT CRYPTOGRAPHIC, doesnt need to be tho
-	for ($i = 0; $i < 20; ++$i) {
-		$filename .= $keyspace[rand(0, $keyspacelen-1)];
-	}
-
-	securityLog("Uploading file \"".$filename."\"");
-
-	$uploadTo = $folder.$filename;
-	//main user is uploading file
 
 	// Undefined | Multiple Files | $_FILES Corruption Attack
 	// If this request falls under any of them, treat it invalid.
@@ -32,16 +19,33 @@ function saveAsset($userfile, $folder,$maxBits) {
 		exit("ERR: Invalid parameters.");
 	}
 
-	//main check FILETYPE
-	/*$bannedExtension = array("cgi","shtml","xhtml","html","htm","pl","htaccess","phar","php","phtml","phps");
-	if (in_array($fileExtension,$bannedExtension)) {
+	// Reject file names that are too long, and executable / server-interpreted
+	// extensions. Even though we store files under a random name without an
+	// extension, we reject these defensively so a misconfigured web server
+	// cannot be tricked into executing uploaded content.
+	if (strlen($userfile["name"]) > 100) {
 		http_response_code(415);
-		return "ERR: Invalid file type";
+		exit("ERR: Too Long File Name");
 	}
-	if (strlen($userfile["name"] > 100)) {
+	$fileExtension = strtolower(pathinfo($userfile["name"], PATHINFO_EXTENSION));
+	$bannedExtension = array("cgi","shtml","xhtml","html","htm","pl","htaccess","phar","php","php3","php4","php5","php7","phps","phtml","pht","svg","xml");
+	if (in_array($fileExtension, $bannedExtension, true)) {
 		http_response_code(415);
-		return "ERR: Too Long File Name";
-	}*/
+		exit("ERR: Invalid file type");
+	}
+
+	// Cryptographically-random storage name (no extension -> not executable).
+	$filename = "";
+	$keyspace = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+	$keyspacelen = strlen($keyspace);
+	for ($i = 0; $i < 20; ++$i) {
+		$filename .= $keyspace[random_int(0, $keyspacelen-1)];
+	}
+
+	securityLog("Uploading file \"".$filename."\"");
+
+	$uploadTo = $folder.$filename;
+	//main user is uploading file
 
 	// Check $_FILES['upfile']['error'] value.
 	switch ($userfile['error']) {
@@ -69,7 +73,7 @@ function saveAsset($userfile, $folder,$maxBits) {
 //main This is only here for legal reasons (in case I had to say who uploaded something illegal to datadeer.net/share)
 function securityLog($message) {
 	//prepend with location and date
-	$logText = $_SERVER["REMOTE_ADDR"].":".$_SERVER["REMOTE_PORT"]." [".date("F j, Y, g:i a")."] ";
+	$logText = clientIP().":".($_SERVER["REMOTE_PORT"] ?? "?")." [".date("F j, Y, g:i a")."] ";
 	if (isset($_SESSION) && isset($_SESSION["username"])) {
 		$logText.="[".$_SESSION["username"]."] ";
 	} else {

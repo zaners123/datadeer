@@ -1,0 +1,11 @@
+# Keep the image clean and secret-free (build context is the repo root).
+.git
+.idea
+*.iml
+# Note: deploy/ is intentionally NOT ignored — the Dockerfile COPYs
+# deploy/docker/* (apache + php.ini) into the image.
+rocks
+# Never bake legacy secrets into the image; config comes from the environment.
+php/pass.ini
+**/*.env
+.env

@@ -37,7 +37,7 @@ function getUsersafe() {
 	$getCoins = $percentDog > 60;
 	if ($getCoins) {
 		require_once "/var/www/php/deercoinLib.php";
-		$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"userdata");
+		$conn = getPDO("userdata");
 		$success = transferCoins($conn, "dealer", $_SESSION["username"],25,"Dog Submit");
 		if ($success) {
 			$ret .= "<br>For that dog photo, you got 25 coins!<br>";

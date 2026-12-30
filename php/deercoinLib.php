@@ -1,50 +1,79 @@
 <?php
 
-function getCoinsOfUser($conn, $username) {
-	return mysqli_fetch_assoc(
-		mysqli_query($conn,
-			sprintf("select ((select coalesce(sum(value),0) from currency where touser='%s') - (select coalesce(sum(value),0) from currency where fromuser='%s')) as c;",
-				mysqli_real_escape_string($conn, $username),
-				mysqli_real_escape_string($conn, $username)
-			)
-		)
-	)["c"];
+require_once __DIR__ . '/db.php';
+
+/**
+ * DeerCoin ledger helpers (PostgreSQL / PDO).
+ *
+ * Previously these took a raw mysqli connection and built queries with sprintf.
+ * The $reason argument in transferCoins() was interpolated WITHOUT escaping,
+ * which was a direct SQL-injection hole. They now take a PDO connection and use
+ * prepared statements. transferCoins() also runs inside a transaction so the
+ * balance check and the insert are atomic (previously two users could spend the
+ * same coins concurrently).
+ */
+
+function getCoinsOfUser(PDO $conn, string $username) {
+	// Note: the same value is bound twice via distinct placeholders because
+	// PDO (with emulation disabled) does not allow reusing one named parameter.
+	return dbValue($conn,
+		'select (
+			(select coalesce(sum(value),0) from currency where touser = :u_to)
+			- (select coalesce(sum(value),0) from currency where fromuser = :u_from)
+		) as c',
+		['u_to' => $username, 'u_from' => $username]
+	);
 }
 
-function getLeaderboard($conn) {
-	return mysqli_query($conn, "
-select u,sum(v) as coins from (
-	select touser as u,coalesce(sum(value),0) as v from currency group by u
+function getLeaderboard(PDO $conn): PDOStatement {
+	return dbExec($conn, "
+select u, sum(v) as coins from (
+	select touser as u, coalesce(sum(value),0) as v from currency group by touser
 union all
-	select fromuser as u,-coalesce(sum(value),0) as v from currency group by u
-) as a group by u order by coins desc,u limit 6;
-");
+	select fromuser as u, -coalesce(sum(value),0) as v from currency group by fromuser
+) as a group by u order by coins desc, u limit 6");
 }
 
 /**
- * transfer coins between users
- * @returns bool
+ * Transfer coins between users atomically.
+ * @return bool
  */
-function transferCoins($conn,$userFrom,$userTo,$coins,$reason) {
-	//can't be same person
-	if ($userFrom == $userTo) return false;
-	//can't send negative
-	if ($coins < 0) return false;
-	//can't send more than you have
-	if ($userFrom !== "dealer") {
-		if (getCoinsOfUser($conn, $userFrom) < $coins) return false;
-	}
+function transferCoins(PDO $conn, string $userFrom, string $userTo, $coins, string $reason): bool {
+	// Coins must be a positive integer amount.
+	if (!is_numeric($coins)) return false;
+	$coins = (int)$coins;
+	if ($coins <= 0) return false;
+	// can't be same person
+	if ($userFrom === $userTo) return false;
 
-	//transfer the money
-	$res = mysqli_query($conn,sprintf("insert into currency(fromuser,touser,time,value,reason) values ('%s','%s',%s,%s,'%s')",
-		mysqli_real_escape_string($conn, $userFrom),
-		mysqli_real_escape_string($conn, $userTo),
-		$_SERVER["REQUEST_TIME_FLOAT"],
-		mysqli_real_escape_string($conn, $coins),
-		$reason
-	));
-	if (count(mysqli_error_list($conn))>0) {
-		error_log("DeerCoin Transfer SQL Failed!: ".json_encode(mysqli_error_list($conn)));
+	$ownTransaction = !$conn->inTransaction();
+	if ($ownTransaction) $conn->beginTransaction();
+	try {
+		// "dealer" is the house account and may go negative.
+		if ($userFrom !== "dealer") {
+			if ((int)getCoinsOfUser($conn, $userFrom) < $coins) {
+				if ($ownTransaction) $conn->rollBack();
+				return false;
+			}
+		}
+
+		dbExec($conn,
+			'insert into currency (fromuser, touser, time, value, reason)
+			 values (:from, :to, :time, :value, :reason)',
+			[
+				'from'   => $userFrom,
+				'to'     => $userTo,
+				'time'   => $_SERVER["REQUEST_TIME_FLOAT"] ?? microtime(true),
+				'value'  => $coins,
+				'reason' => $reason,
+			]
+		);
+
+		if ($ownTransaction) $conn->commit();
+		return true;
+	} catch (Throwable $e) {
+		if ($ownTransaction && $conn->inTransaction()) $conn->rollBack();
+		error_log("DeerCoin Transfer SQL Failed!: " . $e->getMessage());
+		return false;
 	}
-	return $res == true;
 }

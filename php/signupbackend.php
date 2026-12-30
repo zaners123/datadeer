@@ -34,8 +34,9 @@ if ($_POST["username"] !== preg_replace("/[\W]/","",$_POST["username"])) {
 if (!preg_match("/^\w{4,30}$/",$_POST["username"])) {
 	echo "Usernames can only contain a-z, A-Z, 0-9, and _";return;
 }
+require_once "config.php";
 $data = http_build_query(array (
-	'secret' => parse_ini_file("/var/www/php/pass.ini")["recapcha"],
+	'secret' => cfg("RECAPTCHA_SECRET", "recapcha", ""),
 	'response' => $_POST["g-recaptcha-response"]
 ));
 

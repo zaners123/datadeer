@@ -1,6 +1,6 @@
 <?php
 require_once "lib.php";
-$conn = mysqli_connect("localhost","website",parse_ini_file("/var/www/php/pass.ini")["mysql"],"md5");
+$conn = getPDO("md5");
 
 if (isset($_REQUEST['toHash'])) {
     //hashify
