@@ -56,6 +56,8 @@ Secret (secret):
 | `DB_NAME`           | ConfigMap  | Database name (`datadeer`)                |
 | `DB_USER`           | ConfigMap  | App DB role (`website`)                   |
 | `DB_PASSWORD`       | **Secret** | App DB role password                      |
+| `TRUSTED_PROXIES`   | ConfigMap  | Trusted reverse-proxy IPs/CIDRs for forwarded headers (empty = ignore them) |
+| `REAL_IP_HEADER`    | ConfigMap  | Preferred real-client-IP header from a trusted proxy (`CF-Connecting-IP`); empty = use X-Forwarded-For |
 | `COUCH_URL`         | ConfigMap  | CouchDB base URL (`http://datadeer-couchdb:5984`) |
 | `COUCHDB_USER`      | ConfigMap  | CouchDB admin user (`admin`)              |
 | `COUCH_AUTH`        | **Secret** | CouchDB `user:password` (app auth)        |

@@ -1,5 +1,6 @@
 <?php
 require "/var/www/php/startSession.php";
+require_once __DIR__ . '/config.php';
 
 /**
 	May occasionally just yell and exit
@@ -72,7 +73,7 @@ function saveAsset($userfile, $folder,$maxBits) {
 //main This is only here for legal reasons (in case I had to say who uploaded something illegal to datadeer.net/share)
 function securityLog($message) {
 	//prepend with location and date
-	$logText = ($_SERVER["REMOTE_ADDR"] ?? "?").":".($_SERVER["REMOTE_PORT"] ?? "?")." [".date("F j, Y, g:i a")."] ";
+	$logText = clientIP().":".($_SERVER["REMOTE_PORT"] ?? "?")." [".date("F j, Y, g:i a")."] ";
 	if (isset($_SESSION) && isset($_SESSION["username"])) {
 		$logText.="[".$_SESSION["username"]."] ";
 	} else {

@@ -64,7 +64,7 @@ require "../php/headerNoSignin.php"; ?>
 		<?php
 		require_once "/var/www/php/couch.php";
 		$doc = json_decode(getDocUnsafe("hits","souls"),true);
-		$srcIP = $_SERVER["REMOTE_ADDR"];
+		$srcIP = clientIP();
 		$doc["ip"][$srcIP] = "1";
 		setDoc("hits","souls",$doc);
 		echo "Souls: ".sizeof($doc["ip"])."<br>";

@@ -16,5 +16,17 @@ data:
   # is in the Secret (COUCHDB_PASSWORD / COUCH_AUTH).
   COUCH_URL: "http://datadeer-couchdb:5984"
   COUCHDB_USER: "admin"
+  # Reverse proxies the app trusts for X-Forwarded-For (comma/space separated
+  # IPs or CIDRs). Requests arriving from these see their real client IP honored
+  # (visitor counter, logs, "Your IP"); the header is ignored from anywhere else
+  # so it cannot be spoofed. Empty disables XFF entirely. This is the k3s pod
+  # CIDR (the nginx ingress controller runs inside it).
+  TRUSTED_PROXIES: "10.42.0.0/16"
+  # When the request comes from a trusted proxy, prefer this single-value header
+  # for the real client IP. The site is fronted by Cloudflare, which stamps the
+  # true visitor into CF-Connecting-IP; X-Forwarded-For here ends in the
+  # Cloudflare edge IP, so the header is more reliable than an XFF walk. Leave
+  # empty to fall back to X-Forwarded-For.
+  REAL_IP_HEADER: "CF-Connecting-IP"
   # Tell the bundled Laravel "rocks" sub-app to use Postgres as well.
   DB_CONNECTION: "pgsql"
